@@ -89,7 +89,7 @@ export default function App() {
   });
   const [deliveryErrors, setDeliveryErrors] = useState({});
 
-  const [enquiryCount, setEnquiryCount] = useState(1);
+  const [enquiryCount, setEnquiryCount] = useState(0);
   const [enquiryData, setEnquiryData] = useState({
     peanutType: 'Dabu',
     formType: 'Ready-to-sell',
