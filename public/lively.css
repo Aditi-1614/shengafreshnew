@@ -1,7 +1,5 @@
 /* ============================================================
    lively.css - ShengaFresh refined visual refresh
-   Add-on stylesheet: keeps layout structure, class names, labels,
-   and interactive behavior intact for Selenium testing.
    ============================================================ */
 
 :root {
@@ -15,7 +13,7 @@
   --amber: #e59400;
   --amber-deep: #b45309;
   --peanut-big: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22900%22 height=%22900%22 viewBox=%220 0 900 900%22%3E%3Cdefs%3E%3Cg id=%22p%22%3E%3Cpath d=%22M30 6C42 6 48 16 44 26C42 32 40 36 41 40C42 44 49 48 49 56C49 68 40 76 30 76C20 76 11 68 11 56C11 48 18 44 19 40C20 36 18 32 16 26C12 16 18 6 30 6Z%22 fill=%22%23e6ba7d%22 stroke=%22%23c4893b%22 stroke-width=%222%22/%3E%3Cpath d=%22M24 15C28 11 33 13 35 17%22 stroke=%22%23fff8e7%22 stroke-width=%222.2%22 fill=%22none%22 stroke-linecap=%22round%22 opacity=%22.65%22/%3E%3C/g%3E%3C/defs%3E%3Cuse href=%22%23p%22 transform=%22translate(85 65) rotate(-22) scale(3.0)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(565 45) rotate(28) scale(2.4)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(335 330) rotate(12) scale(3.2)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(690 510) rotate(-32) scale(2.7)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(70 635) rotate(38) scale(2.5)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(480 715) rotate(-14) scale(2.2)%22/%3E%3C/svg%3E");
-  --peanut-small: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22360%22 height=%22360%22 viewBox=%220 0 360 360%22%3E%3Cdefs%3E%3Cg id=%22p%22%3E%3Cpath d=%22M30 6C42 6 48 16 44 26C42 32 40 36 41 40C42 44 49 48 49 56C49 68 40 76 30 76C20 76 11 68 11 56C11 48 18 44 19 40C20 36 18 32 16 26C12 16 18 6 30 6Z%22 fill=%22%23e6ba7d%22 stroke=%22%23c4893b%22 stroke-width=%222%22/%3E%3Cpath d=%22M24 15C28 11 33 13 35 17%22 stroke=%22%23fff8e7%22 stroke-width=%222.2%22 fill=%22none%22 stroke-linecap=%22round%22 opacity=%22.65%22/%3E%3C/g%3E%3C/defs%3E%3Cuse href=%22%23p%22 transform=%22translate(32 42) rotate(-18) scale(0.85)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(225 32) rotate(30) scale(0.68)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(132 172) rotate(14) scale(0.92)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(288 218) rotate(-26) scale(0.76)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(44 278) rotate(36) scale(0.68)%22/%3E%3C/svg%3E");
+  --peanut-small: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2200/svg%22 width=%22360%22 height=%22360%22 viewBox=%220 0 360 360%22%3E%3Cdefs%3E%3Cg id=%22p%22%3E%3Cpath d=%22M30 6C42 6 48 16 44 26C42 32 40 36 41 40C42 44 49 48 49 56C49 68 40 76 30 76C20 76 11 68 11 56C11 48 18 44 19 40C20 36 18 32 16 26C12 16 18 6 30 6Z%22 fill=%22%23e6ba7d%22 stroke=%22%23c4893b%22 stroke-width=%222%22/%3E%3Cpath d=%22M24 15C28 11 33 13 35 17%22 stroke=%22%23fff8e7%22 stroke-width=%222.2%22 fill=%22none%22 stroke-linecap=%22round%22 opacity=%22.65%22/%3E%3C/g%3E%3C/defs%3E%3Cuse href=%22%23p%22 transform=%22translate(32 42) rotate(-18) scale(0.85)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(225 32) rotate(30) scale(0.68)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(132 172) rotate(14) scale(0.92)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(288 218) rotate(-26) scale(0.76)%22/%3E%3Cuse href=%22%23p%22 transform=%22translate(44 278) rotate(36) scale(0.68)%22/%3E%3C/svg%3E");
   --peanut-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2245%22 height=%2260%22 viewBox=%220 0 45 60%22%3E%3Cdefs%3E%3Cg id=%22p%22%3E%3Cpath d=%22M30 6C42 6 48 16 44 26C42 32 40 36 41 40C42 44 49 48 49 56C49 68 40 76 30 76C20 76 11 68 11 56C11 48 18 44 19 40C20 36 18 32 16 26C12 16 18 6 30 6Z%22 fill=%22%23e3b078%22 stroke=%22%23b9792f%22 stroke-width=%222.2%22/%3E%3Cpath d=%22M24 14C28 10 34 12 36 16%22 stroke=%22%23fff6e0%22 stroke-width=%222.5%22 fill=%22none%22 stroke-linecap=%22round%22 opacity=%22.75%22/%3E%3C/g%3E%3C/defs%3E%3Cuse href=%22%23p%22 transform=%22translate(1 0.5) rotate(0) scale(0.72)%22/%3E%3C/svg%3E");
 }
 
@@ -25,7 +23,6 @@ body,
   background-color: #fffdf7;
 }
 
-/* ---------- top banner and navigation ---------- */
 .announcement-bar {
   background: linear-gradient(90deg, #f7c948, #ffe082 50%, #f7c948);
   font-size: 14px;
@@ -53,13 +50,13 @@ body,
 }
 
 .peanut-icon {
-  width: 24px;
-  height: 32px;
-  border-radius: 0;
-  background-color: transparent;
-  background-image: var(--peanut-icon);
-  background-size: contain;
-  background-repeat: no-repeat;
+  width: 24px !important;
+  height: 32px !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  background-image: var(--peanut-icon) !important;
+  background-size: contain !important;
+  background-repeat: no-repeat !important;
   filter: drop-shadow(0 1px 2px rgba(120, 70, 10, 0.25));
   transform: rotate(14deg);
 }
@@ -101,7 +98,6 @@ body,
   box-shadow: 0 6px 14px rgba(245, 158, 11, 0.36);
 }
 
-/* ---------- buttons everywhere ---------- */
 .btn-primary {
   background: linear-gradient(135deg, #1d3557, #14233f);
   font-weight: 700;
@@ -158,15 +154,14 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
-/* ---------- peanut layers (shared) ---------- */
 .hero-section,
 .products-section,
 .process-section,
 .delivery-section,
 .cta-banner,
 .flow-wrapper {
-  position: relative;
-  overflow: hidden;
+  position: relative !important;
+  overflow: hidden !important;
   isolation: isolate;
 }
 
@@ -174,38 +169,37 @@ textarea:focus-visible {
 .process-section::before,
 .cta-banner::before,
 .flow-wrapper::before {
-  content: "";
-  position: absolute;
-  inset: -32px;
-  z-index: -1;
+  content: "" !important;
+  position: absolute !important;
+  inset: -32px !important;
+  z-index: -1 !important;
   pointer-events: none;
-  background-image: var(--peanut-big);
-  background-size: 780px;
-  background-repeat: repeat;
-  filter: blur(6px);
-  opacity: 0.34;
+  background-image: var(--peanut-big) !important;
+  background-size: 780px !important;
+  background-repeat: repeat !important;
+  filter: blur(5px);
+  opacity: 0.42 !important;
 }
 
 .hero-section::after,
 .products-section::after,
 .delivery-section::after,
 .flow-wrapper::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: -1 !important;
   pointer-events: none;
-  background-image: var(--peanut-small);
-  background-size: 320px;
-  background-repeat: repeat;
-  opacity: 0.22;
+  background-image: var(--peanut-small) !important;
+  background-size: 320px !important;
+  background-repeat: repeat !important;
+  opacity: 0.28 !important;
 }
 
-/* ---------- hero ---------- */
 .hero-section {
   background:
-    radial-gradient(1100px 460px at 84% 22%, rgba(255, 232, 158, 0.85) 0%, rgba(255, 232, 158, 0) 62%),
-    linear-gradient(135deg, #fff8e3 0%, #ffefc2 58%, #ffe194 100%);
+    radial-gradient(1100px 460px at 84% 22%, rgba(255, 232, 158, 0.88) 0%, rgba(255, 232, 158, 0) 62%),
+    linear-gradient(135deg, #fff8e3 0%, #ffefc2 58%, #ffe194 100%) !important;
   padding: 78px 5% 86px;
 }
 
@@ -259,7 +253,6 @@ textarea:focus-visible {
   border: 1px solid #f0dca4;
 }
 
-/* picture boxes */
 .image-placeholder {
   color: #6b3e08;
   font-weight: 700;
@@ -289,7 +282,6 @@ textarea:focus-visible {
   border-radius: 14px;
 }
 
-/* ---------- section titles ---------- */
 .section-title,
 .flow-title {
   font-size: 36px;
@@ -313,9 +305,8 @@ textarea:focus-visible {
   font-size: 16px;
 }
 
-/* ---------- products ---------- */
 .products-section {
-  background: linear-gradient(180deg, #fffdf8, #fff6de);
+  background: linear-gradient(180deg, #fffdf8, #fff6de) !important;
   padding: 72px 5%;
 }
 
@@ -370,14 +361,13 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
-/* ---------- process ---------- */
 .process-section {
-  background: linear-gradient(135deg, #fff3d1, #ffe4a3);
+  background: linear-gradient(135deg, #fff3d1, #ffe4a3) !important;
   padding: 72px 5%;
 }
 
 .process-section::before {
-  opacity: 0.28;
+  opacity: 0.34 !important;
 }
 
 .step-card {
@@ -411,9 +401,8 @@ textarea:focus-visible {
   box-shadow: 0 2px 6px rgba(180, 83, 9, 0.28);
 }
 
-/* ---------- delivery area ---------- */
 .delivery-section {
-  background: linear-gradient(180deg, #fffdf8, #fff8e6);
+  background: linear-gradient(180deg, #fffdf8, #fff8e6) !important;
   padding: 72px 5%;
 }
 
@@ -426,14 +415,13 @@ textarea:focus-visible {
   box-shadow: 0 3px 8px rgba(20, 35, 63, 0.16);
 }
 
-/* ---------- call-to-action band ---------- */
 .cta-banner {
-  background: linear-gradient(120deg, #101d36, #1d3557);
+  background: linear-gradient(120deg, #101d36, #1d3557) !important;
   padding: 56px 5%;
 }
 
 .cta-banner::before {
-  opacity: 0.14;
+  opacity: 0.18 !important;
   filter: blur(5px) brightness(1.4);
 }
 
@@ -442,7 +430,6 @@ textarea:focus-visible {
   font-weight: 800;
 }
 
-/* ---------- footer ---------- */
 .footer {
   background: #0d1628;
   color: #cbd5e1;
@@ -456,9 +443,8 @@ textarea:focus-visible {
   font-weight: 800;
 }
 
-/* ---------- log in / register / enquiry steps ---------- */
 .flow-wrapper {
-  background: linear-gradient(135deg, #fff8e3 0%, #ffefc2 62%, #ffe39e 100%);
+  background: linear-gradient(135deg, #fff8e3 0%, #ffefc2 62%, #ffe39e 100%) !important;
 }
 
 .stepper {
@@ -558,7 +544,6 @@ textarea:focus-visible {
   font-weight: 700;
 }
 
-/* ---------- small fixes ---------- */
 section[id] {
   scroll-margin-top: 84px;
 }
@@ -578,7 +563,6 @@ section[id] {
   font-weight: 500;
 }
 
-/* ---------- small screens ---------- */
 @media (max-width: 900px) {
   .hero-content h1 {
     font-size: 36px;
@@ -597,7 +581,7 @@ section[id] {
   .process-section::before,
   .cta-banner::before,
   .flow-wrapper::before {
-    background-size: 540px;
+    background-size: 540px !important;
   }
 
   .navbar {
