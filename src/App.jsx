@@ -684,8 +684,9 @@ export default function App() {
       </div>
     );
   }
+  
 
-  // 7. CUSTOMER INQUIRY & ORDER TRACKING DASHBOARD
+  // 7. CUSTOMER INQUIRY &   ORDER TRACKING   DASHBOARD
   if (currentStep === 'dashboard') {
     return (
       <div className="flow-wrapper">
