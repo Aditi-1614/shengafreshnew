@@ -1111,7 +1111,7 @@ export default function App() {
           </div>
         </div>
         <div className="image-placeholder">
-          <img src="/hero-bag.png" alt="Sorted groundnuts in a 50 kg bag" />
+          <img src="/hero-main.png" alt="Sorted groundnuts in a 50 kg bag" />
         </div>
       </section>
 
@@ -1169,28 +1169,28 @@ export default function App() {
         <div className="process-grid">
           <div className="step-card">
             <div className="image-placeholder">
-              <img src="/step1.jpg" alt="Direct Farm Sourcing" />
+              <img src="/farmsource.png" alt="Direct Farm Sourcing" />
             </div>
             <div className="step-title"><span className="step-number">1</span> Direct Farm Sourcing</div>
             <p className="section-desc">Sourced directly from verified agricultural producers.</p>
           </div>
           <div className="step-card">
             <div className="image-placeholder">
-              <img src="/step2.jpg" alt="De-dusting & Shell Removal" />
+              <img src="/dedust.png" alt="De-dusting & Shell Removal" />
             </div>
             <div className="step-title"><span className="step-number">2</span> De-dusting & Cleaning</div>
             <p className="section-desc">Thorough mechanical cleaning to remove organic residue.</p>
           </div>
           <div className="step-card">
             <div className="image-placeholder">
-              <img src="/step3.jpg" alt="Optical & Size Grading" />
+              <img src="/precision.png" alt="Optical & Size Grading" />
             </div>
             <div className="step-title"><span className="step-number">3</span> Precision Grading</div>
             <p className="section-desc">Calibrated sorting by color spectrum, kernel diameter, and moisture class.</p>
           </div>
           <div className="step-card">
             <div className="image-placeholder">
-              <img src="/step4.jpg" alt="Bulk Packaging & Logistics" />
+              <img src="/bag.png" alt="Bulk Packaging & Logistics" />
             </div>
             <div className="step-title"><span className="step-number">4</span> Bulk Packaging & Freight</div>
             <p className="section-desc">Sealed in heavy-duty 50 kg bags for fast regional transit.</p>
