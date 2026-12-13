@@ -21,9 +21,18 @@ const productCardTextBgStyle = {
   zIndex: 2
 };
 
+const isUnknownRoute = () => {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  return path !== '/';
+};
+
 export default function App() {
+  const [notFoundPath, setNotFoundPath] = useState(() =>
+    isUnknownRoute() ? window.location.pathname : null
+  );
   const [currentStep, setCurrentStep] = useState('home');
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [pendingEnquiryAfterLogin, setPendingEnquiryAfterLogin] = useState(false);
 
   const [user, setUser] = useState(null);
 
@@ -32,6 +41,18 @@ export default function App() {
   const [validPincodes, setValidPincodes] = useState(INITIAL_VALID_PINCODES);
   const [enquiries, setEnquiries] = useState(INITIAL_ENQUIRIES);
   const [purchaseOrders, setPurchaseOrders] = useState(INITIAL_PURCHASE_ORDERS);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (isUnknownRoute()) {
+        setNotFoundPath(window.location.pathname);
+      } else {
+        setNotFoundPath(null);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -51,6 +72,15 @@ export default function App() {
     };
   }, []);
 
+  const goHome = () => {
+    if (window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/');
+    }
+    setNotFoundPath(null);
+    setPendingEnquiryAfterLogin(false);
+    setCurrentStep('home');
+  };
+
   const [deliveryForm, setDeliveryForm] = useState({
     state: 'Karnataka',
     city: 'Hubballi',
@@ -68,6 +98,7 @@ export default function App() {
     expectedPrice: '85',
     notes: ''
   });
+  const [enquiryErrors, setEnquiryErrors] = useState({});
 
   // Negotiation state per inquiry card
   const [negotiatingId, setNegotiatingId] = useState(null);
@@ -83,14 +114,30 @@ export default function App() {
   const handleLoginSuccess = (loggedInUser) => {
     setUser(loggedInUser);
     if (loggedInUser.type === 'admin') {
+      setPendingEnquiryAfterLogin(false);
       setCurrentStep('admin_dashboard');
+      return;
+    }
+
+    if (pendingEnquiryAfterLogin) {
+      setPendingEnquiryAfterLogin(false);
+      if (enquiryCount >= 3) {
+        setCurrentStep('limit_reached');
+      } else {
+        setCurrentStep('delivery');
+      }
     } else {
       setCurrentStep('home');
     }
   };
 
-  const handleStartEnquiry = () => {
+  const handleStartEnquiry = (selectedVariety = null) => {
+    if (selectedVariety === 'Dabu' || selectedVariety === 'Gaji') {
+      setEnquiryData((prev) => ({ ...prev, peanutType: selectedVariety }));
+    }
+
     if (!user) {
+      setPendingEnquiryAfterLogin(true);
       openAuthPage('login');
     } else if (user.type === 'admin') {
       setCurrentStep('admin_dashboard');
@@ -124,6 +171,7 @@ export default function App() {
       } else if (enquiryCount >= 3) {
         setCurrentStep('limit_reached');
       } else {
+        setEnquiryErrors({});
         setCurrentStep('enquiry_form');
       }
     }
@@ -136,9 +184,35 @@ export default function App() {
       return;
     }
 
+    const errors = {};
+    const parsedQty = Number(enquiryData.quantity);
+    if (
+      !String(enquiryData.quantity).trim() ||
+      !Number.isFinite(parsedQty) ||
+      !Number.isInteger(parsedQty) ||
+      parsedQty <= 0
+    ) {
+      errors.quantity = 'Order volume must be a whole number greater than 0 kg.';
+    }
+
+    const rawPrice = String(enquiryData.expectedPrice ?? '').trim();
+    const parsedPrice = rawPrice === '' ? 85 : Number(rawPrice);
+    if (rawPrice !== '' && (!Number.isFinite(parsedPrice) || parsedPrice <= 0)) {
+      errors.expectedPrice = 'Target price per kg must be greater than 0.';
+    }
+
+    if (!enquiryData.neededBy) {
+      errors.neededBy = 'Required delivery date is required.';
+    }
+
+    setEnquiryErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      return;
+    }
+
     const newId = `SF-${Math.floor(1000 + Math.random() * 9000)}`;
-    const qty = parseInt(enquiryData.quantity, 10) || 500;
-    const rate = enquiryData.expectedPrice ? parseFloat(enquiryData.expectedPrice) : 85;
+    const qty = parsedQty;
+    const rate = parsedPrice;
     const newInquiry = {
       id: newId,
       customerName: user?.name || 'Wholesale Buyer',
@@ -196,8 +270,8 @@ export default function App() {
 
   const handleNegotiationSubmit = async (e, inquiryId) => {
     e.preventDefault();
-    const numericPrice = parseFloat(proposedPrice);
-    if (!proposedPrice.trim() || Number.isNaN(numericPrice) || numericPrice <= 0) {
+    const numericPrice = Number(proposedPrice);
+    if (!String(proposedPrice).trim() || !Number.isFinite(numericPrice) || numericPrice <= 0) {
       setNegotiationError('Enter a valid price per kg greater than 0.');
       return;
     }
@@ -233,9 +307,44 @@ export default function App() {
 
   const handleLogout = () => {
     setUser(null);
+    setPendingEnquiryAfterLogin(false);
     cancelNegotiationBox();
-    setCurrentStep('home');
+    goHome();
   };
+
+  // CUSTOM IN-APP 404 / UNKNOWN WEB ADDRESS PAGE
+  if (notFoundPath) {
+    return (
+      <div className="flow-wrapper">
+        <div className="flow-header">
+          <div className="logo" onClick={goHome}>
+            <span className="peanut-icon"></span> ShengaFresh
+          </div>
+          <span style={{ fontSize: '14px', color: '#64748b' }}>
+            Customer Support: WhatsApp +91 98451 73920
+          </span>
+        </div>
+
+        <div className="warning-box" style={{ marginTop: '40px' }}>
+          <div className="warning-icon">404</div>
+          <h1 style={{ fontSize: '30px', color: '#1c2b46', marginBottom: '12px' }}>
+            Page Not Found on ShengaFresh
+          </h1>
+          <p style={{ color: '#475569', lineHeight: '1.6', marginBottom: '12px' }}>
+            The web address <strong>{notFoundPath}</strong> does not exist on our portal or may have been moved.
+          </p>
+          <p style={{ color: '#64748b', marginBottom: '24px' }}>
+            Return to the ShengaFresh catalog to explore groundnut varieties or manage your wholesale inquiries.
+          </p>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+            <button onClick={goHome} className="btn-primary">
+              Return to ShengaFresh Home
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const renderStepper = (activeStepNumber) => (
     <div className="stepper">
@@ -262,7 +371,7 @@ export default function App() {
         setMode={setAuthMode}
         supportedStates={supportedStates}
         onLoginSuccess={handleLoginSuccess}
-        onBackHome={() => setCurrentStep('home')}
+        onBackHome={goHome}
       />
     );
   }
@@ -273,7 +382,7 @@ export default function App() {
       <AdminDashboard
         user={user}
         onLogout={handleLogout}
-        onBackHome={() => setCurrentStep('home')}
+        onBackHome={goHome}
         enquiries={enquiries}
         setEnquiries={setEnquiries}
         supportedStates={supportedStates}
@@ -291,7 +400,7 @@ export default function App() {
     return (
       <div className="flow-wrapper">
         <div className="flow-header">
-          <div className="logo" onClick={() => setCurrentStep('home')}>
+          <div className="logo" onClick={goHome}>
             <span className="peanut-icon"></span> ShengaFresh
           </div>
           <span style={{ fontSize: '14px', color: '#64748b' }}>Customer Support: WhatsApp +91 98451 73920</span>
@@ -375,7 +484,7 @@ export default function App() {
     return (
       <div className="flow-wrapper">
         <div className="flow-header">
-          <div className="logo" onClick={() => setCurrentStep('home')}>
+          <div className="logo" onClick={goHome}>
             <span className="peanut-icon"></span> ShengaFresh
           </div>
         </div>
@@ -396,7 +505,7 @@ export default function App() {
 
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
             <button onClick={() => setCurrentStep('delivery')} className="btn-primary">Update Delivery Address</button>
-            <button onClick={() => setCurrentStep('home')} className="btn-secondary">Return to Catalog</button>
+            <button onClick={goHome} className="btn-secondary">Return to Catalog</button>
           </div>
         </div>
       </div>
@@ -408,7 +517,7 @@ export default function App() {
     return (
       <div className="flow-wrapper">
         <div className="flow-header">
-          <div className="logo" onClick={() => setCurrentStep('home')}>
+          <div className="logo" onClick={goHome}>
             <span className="peanut-icon"></span> ShengaFresh
           </div>
           <span style={{ fontSize: '14px', color: '#64748b' }}>Customer Support: WhatsApp +91 98451 73920</span>
@@ -430,7 +539,7 @@ export default function App() {
 
         <div className="two-col-grid">
           <div className="form-card">
-            <form onSubmit={handleSendEnquiry}>
+            <form onSubmit={handleSendEnquiry} noValidate>
               <div className="form-group">
                 <label>Groundnut Variety</label>
                 <div className="radio-options">
@@ -490,32 +599,64 @@ export default function App() {
                   <label>Order Volume (kg)</label>
                   <input
                     type="number"
+                    min="1"
+                    step="1"
                     placeholder="e.g. 500"
                     value={enquiryData.quantity}
-                    onChange={(e) => setEnquiryData({ ...enquiryData, quantity: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (['-', '+', 'e', 'E', '.'].includes(e.key)) e.preventDefault();
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '' || (/^\d+$/.test(val) && Number(val) > 0)) {
+                        setEnquiryData({ ...enquiryData, quantity: val });
+                        setEnquiryErrors((prev) => ({ ...prev, quantity: '' }));
+                      }
+                    }}
                     required
                   />
+                  {enquiryErrors.quantity && <p className="error-msg">{enquiryErrors.quantity}</p>}
                 </div>
                 <div className="form-group">
                   <label>Required Delivery Date</label>
                   <input
                     type="date"
                     value={enquiryData.neededBy}
-                    onChange={(e) => setEnquiryData({ ...enquiryData, neededBy: e.target.value })}
+                    onChange={(e) => {
+                      setEnquiryData({ ...enquiryData, neededBy: e.target.value });
+                      setEnquiryErrors((prev) => ({ ...prev, neededBy: '' }));
+                    }}
                     required
                   />
+                  {enquiryErrors.neededBy && <p className="error-msg">{enquiryErrors.neededBy}</p>}
                 </div>
               </div>
 
               <div className="form-group">
                 <label>Target Price per kg (Optional, INR)</label>
                 <input
-                  type="text"
+                  type="number"
+                  min="1"
+                  step="0.5"
                   placeholder="e.g. 85"
                   value={enquiryData.expectedPrice}
-                  onChange={(e) => setEnquiryData({ ...enquiryData, expectedPrice: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
+                  }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '' || (/^\d*\.?\d*$/.test(val) && Number(val) >= 0)) {
+                      setEnquiryData({ ...enquiryData, expectedPrice: val });
+                      setEnquiryErrors((prev) => ({ ...prev, expectedPrice: '' }));
+                    }
+                  }}
                 />
-                <p style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>Dispatched in standard 50 kg high-density woven bags.</p>
+                {enquiryErrors.expectedPrice && (
+                  <p className="error-msg">{enquiryErrors.expectedPrice}</p>
+                )}
+                <p style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
+                  Dispatched in standard 50 kg high-density woven bags.
+                </p>
               </div>
 
               <div className="form-group">
@@ -577,7 +718,7 @@ export default function App() {
     return (
       <div className="flow-wrapper">
         <div className="flow-header">
-          <div className="logo" onClick={() => setCurrentStep('home')}>
+          <div className="logo" onClick={goHome}>
             <span className="peanut-icon"></span> ShengaFresh
           </div>
         </div>
@@ -597,7 +738,7 @@ export default function App() {
           </p>
 
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            <button onClick={() => setCurrentStep('home')} className="btn-primary">Return to Homepage</button>
+            <button onClick={goHome} className="btn-primary">Return to Homepage</button>
             <button onClick={() => setCurrentStep('dashboard')} className="btn-secondary">View Inquiry Dashboard</button>
           </div>
         </div>
@@ -610,7 +751,7 @@ export default function App() {
     return (
       <div className="flow-wrapper">
         <div className="flow-header">
-          <div className="logo" onClick={() => setCurrentStep('home')}>
+          <div className="logo" onClick={goHome}>
             <span className="peanut-icon"></span> ShengaFresh
           </div>
           <span style={{ fontSize: '14px', color: '#64748b' }}>Customer Support: WhatsApp +91 98451 73920</span>
@@ -651,7 +792,7 @@ export default function App() {
               >
                 Track in Inquiry Dashboard
               </button>
-              <button onClick={() => setCurrentStep('home')} className="btn-secondary">Return to Homepage</button>
+              <button onClick={goHome} className="btn-secondary">Return to Homepage</button>
             </div>
           </div>
 
@@ -684,19 +825,18 @@ export default function App() {
       </div>
     );
   }
-  
 
-  // 7. CUSTOMER INQUIRY &   ORDER TRACKING   DASHBOARD
+  // 7. CUSTOMER INQUIRY & ORDER TRACKING DASHBOARD
   if (currentStep === 'dashboard') {
     return (
       <div className="flow-wrapper">
         <div className="flow-header">
-          <div className="logo" onClick={() => setCurrentStep('home')}>
+          <div className="logo" onClick={goHome}>
             <span className="peanut-icon"></span> ShengaFresh
           </div>
           <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '14px', color: '#64748b' }}>Logged in as: <strong>{user?.name}</strong></span>
-            <button onClick={() => setCurrentStep('home')} className="btn-secondary" style={{ padding: '6px 14px' }}>Back to Home</button>
+            <button onClick={goHome} className="btn-secondary" style={{ padding: '6px 14px' }}>Back to Home</button>
             <button onClick={handleLogout} className="btn-login" style={{ padding: '6px 14px' }}>Logout</button>
           </div>
         </div>
@@ -706,14 +846,14 @@ export default function App() {
             <h1 className="flow-title">Inquiry & Order Tracking Dashboard</h1>
             <p className="flow-subtitle" style={{ margin: 0 }}>View quotations, request revisions, confirm orders, and track dispatch & settlement status.</p>
           </div>
-          <button onClick={handleStartEnquiry} className="btn-primary">+ New Inquiry</button>
+          <button onClick={() => handleStartEnquiry()} className="btn-primary">+ New Inquiry</button>
         </div>
 
         {enquiries.length === 0 ? (
           <div className="form-card" style={{ textAlign: 'center', padding: '60px 20px' }}>
             <h3>No Active Inquiries Found</h3>
             <p style={{ color: '#64748b', margin: '12px 0 20px' }}>Submit a wholesale inquiry to receive direct commercial quotes from our processing desk.</p>
-            <button onClick={handleStartEnquiry} className="btn-primary">Create Inquiry</button>
+            <button onClick={() => handleStartEnquiry()} className="btn-primary">Create Inquiry</button>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -816,7 +956,16 @@ export default function App() {
                             min="1"
                             placeholder="e.g. 82"
                             value={proposedPrice}
-                            onChange={(e) => setProposedPrice(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
+                            }}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '' || (/^\d*\.?\d*$/.test(val) && Number(val) >= 0)) {
+                                setProposedPrice(val);
+                                setNegotiationError('');
+                              }
+                            }}
                           />
                           {negotiationError && <p className="error-msg">{negotiationError}</p>}
                         </div>
@@ -898,7 +1047,7 @@ export default function App() {
       </div>
 
       <nav className="navbar">
-        <div className="logo" onClick={() => setCurrentStep('home')}>
+        <div className="logo" onClick={goHome}>
           <span className="peanut-icon"></span> ShengaFresh
         </div>
 
@@ -926,8 +1075,24 @@ export default function App() {
             </>
           ) : (
             <>
-              <button onClick={() => openAuthPage('login')} className="btn-login">Log in</button>
-              <button onClick={() => openAuthPage('register')} className="btn-register">Register</button>
+              <button
+                onClick={() => {
+                  setPendingEnquiryAfterLogin(false);
+                  openAuthPage('login');
+                }}
+                className="btn-login"
+              >
+                Log in
+              </button>
+              <button
+                onClick={() => {
+                  setPendingEnquiryAfterLogin(false);
+                  openAuthPage('register');
+                }}
+                className="btn-register"
+              >
+                Register
+              </button>
             </>
           )}
         </div>
@@ -941,7 +1106,7 @@ export default function App() {
             Precision-graded groundnuts processed for commercial scale. Categorized by color, kernel size, and moisture content, packed in standard 50 kg bulk units.
           </p>
           <div className="button-group">
-            <button onClick={handleStartEnquiry} className="btn-primary">Enquire now</button>
+            <button onClick={() => handleStartEnquiry()} className="btn-primary">Enquire now</button>
             <a href="#process"><button className="btn-secondary">See how we process</button></a>
           </div>
         </div>
@@ -971,7 +1136,7 @@ export default function App() {
                 <span className="tag">50 kg Bag</span>
                 <span className="tag">Moisture 5%–7%</span>
               </div>
-              <button onClick={handleStartEnquiry} className="btn-primary">Enquire</button>
+              <button onClick={() => handleStartEnquiry('Dabu')} className="btn-primary">Enquire</button>
             </div>
           </div>
 
@@ -991,7 +1156,7 @@ export default function App() {
                 <span className="tag">50 kg Bag</span>
                 <span className="tag">Moisture 5%–7%</span>
               </div>
-              <button onClick={handleStartEnquiry} className="btn-primary">Enquire</button>
+              <button onClick={() => handleStartEnquiry('Gaji')} className="btn-primary">Enquire</button>
             </div>
           </div>
         </div>
@@ -1050,7 +1215,7 @@ export default function App() {
           <h2>Request Commercial Quotation</h2>
           <p style={{ color: '#cbd5e1' }}>Specify your variety, processing form, and volume. Our desk will issue a formal quote.</p>
         </div>
-        <button onClick={handleStartEnquiry} className="btn-cta-yellow">Enquire now</button>
+        <button onClick={() => handleStartEnquiry()} className="btn-cta-yellow">Enquire now</button>
       </div>
 
       <footer className="footer">

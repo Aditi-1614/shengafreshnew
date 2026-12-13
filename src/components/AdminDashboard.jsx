@@ -29,6 +29,7 @@ export default function AdminDashboard({
   const [editingQuoteId, setEditingQuoteId] = useState(null);
   const [quoteRateInput, setQuoteRateInput] = useState('');
   const [quoteNoteInput, setQuoteNoteInput] = useState('');
+  const [quoteError, setQuoteError] = useState('');
 
   // Dispatch state
   const [dispatchingId, setDispatchingId] = useState(null);
@@ -52,6 +53,7 @@ export default function AdminDashboard({
     mode: 'NEFT',
     reference: ''
   });
+  const [paymentError, setPaymentError] = useState('');
   const [tallyExportMsg, setTallyExportMsg] = useState('');
 
   // Purchaser current stock in hand (kg per variety)
@@ -62,12 +64,16 @@ export default function AdminDashboard({
     setEditingQuoteId(enq.id);
     setQuoteRateInput(String(enq.quotedPricePerKg));
     setQuoteNoteInput(enq.adminNote || '');
+    setQuoteError('');
   };
 
   const handleSendQuotation = (e, id) => {
     e.preventDefault();
-    const rate = parseFloat(quoteRateInput);
-    if (Number.isNaN(rate) || rate <= 0) return;
+    const rate = Number(quoteRateInput);
+    if (!String(quoteRateInput).trim() || !Number.isFinite(rate) || rate <= 0) {
+      setQuoteError('Enter a valid price per kg greater than 0.');
+      return;
+    }
 
     setEnquiries((prev) =>
       prev.map((item) =>
@@ -86,6 +92,7 @@ export default function AdminDashboard({
       )
     );
     setEditingQuoteId(null);
+    setQuoteError('');
   };
 
   const handleDispatchOrder = (e, id) => {
@@ -157,16 +164,20 @@ export default function AdminDashboard({
     setRecordingPayId(enq.id);
     const remaining = Math.max(0, enq.totalAmount - (enq.paidAmount || 0));
     setPaymentForm({
-      amount: String(remaining || enq.totalAmount),
+      amount: remaining > 0 ? String(remaining) : '',
       mode: 'NEFT',
       reference: ''
     });
+    setPaymentError('');
   };
 
   const handleRecordOfflinePayment = (e, enq) => {
     e.preventDefault();
-    const amt = parseFloat(paymentForm.amount);
-    if (Number.isNaN(amt) || amt <= 0) return;
+    const amt = Number(paymentForm.amount);
+    if (!String(paymentForm.amount).trim() || !Number.isFinite(amt) || amt <= 0) {
+      setPaymentError('Payment amount must be greater than 0.');
+      return;
+    }
 
     const updatedPaid = (enq.paidAmount || 0) + amt;
     const isFull = updatedPaid >= enq.totalAmount;
@@ -185,6 +196,7 @@ export default function AdminDashboard({
       )
     );
     setRecordingPayId(null);
+    setPaymentError('');
   };
 
   const handleExportTally = () => {
@@ -411,17 +423,28 @@ export default function AdminDashboard({
                       </div>
 
                       {editingQuoteId === enq.id ? (
-                        <form onSubmit={(e) => handleSendQuotation(e, enq.id)} className="inline-action-panel">
+                        <form onSubmit={(e) => handleSendQuotation(e, enq.id)} noValidate className="inline-action-panel">
                           <div className="form-row">
                             <div className="form-group" style={{ marginBottom: '10px' }}>
                               <label>Quoted Price per kg (INR)</label>
                               <input
                                 type="number"
                                 step="0.5"
+                                min="1"
                                 value={quoteRateInput}
-                                onChange={(e) => setQuoteRateInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
+                                }}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  if (val === '' || (/^\d*\.?\d*$/.test(val) && Number(val) >= 0)) {
+                                    setQuoteRateInput(val);
+                                    setQuoteError('');
+                                  }
+                                }}
                                 required
                               />
+                              {quoteError && <p className="error-msg">{quoteError}</p>}
                             </div>
                             <div className="form-group" style={{ marginBottom: '10px' }}>
                               <label>Desk Note</label>
@@ -433,7 +456,14 @@ export default function AdminDashboard({
                             </div>
                           </div>
                           <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                            <button type="button" className="btn-secondary" onClick={() => setEditingQuoteId(null)}>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => {
+                                setEditingQuoteId(null);
+                                setQuoteError('');
+                              }}
+                            >
                               Cancel
                             </button>
                             <button type="submit" className="btn-primary">Send Quotation</button>
@@ -662,16 +692,28 @@ export default function AdminDashboard({
                         </div>
 
                         {recordingPayId === enq.id ? (
-                          <form onSubmit={(e) => handleRecordOfflinePayment(e, enq)} className="inline-action-panel">
+                          <form onSubmit={(e) => handleRecordOfflinePayment(e, enq)} noValidate className="inline-action-panel">
                             <div className="form-row">
                               <div className="form-group">
                                 <label>Amount (INR)</label>
                                 <input
                                   type="number"
+                                  min="1"
+                                  step="0.01"
                                   value={paymentForm.amount}
-                                  onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
+                                  onKeyDown={(e) => {
+                                    if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
+                                  }}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (val === '' || (/^\d*\.?\d*$/.test(val) && Number(val) >= 0)) {
+                                      setPaymentForm({ ...paymentForm, amount: val });
+                                      setPaymentError('');
+                                    }
+                                  }}
                                   required
                                 />
+                                {paymentError && <p className="error-msg">{paymentError}</p>}
                               </div>
                               <div className="form-group">
                                 <label>Payment Mode</label>
@@ -696,7 +738,14 @@ export default function AdminDashboard({
                               />
                             </div>
                             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                              <button type="button" className="btn-secondary" onClick={() => setRecordingPayId(null)}>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => {
+                                  setRecordingPayId(null);
+                                  setPaymentError('');
+                                }}
+                              >
                                 Cancel
                               </button>
                               <button type="submit" className="btn-primary">Save Payment</button>
