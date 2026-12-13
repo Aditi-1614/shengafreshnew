@@ -1,189 +1,459 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import pg from 'pg';
+import mysql from 'mysql2/promise';
 
 dotenv.config();
 
-const { Pool } = pg;
 const app = express();
+const PORT = process.env.PORT || 5000;
+
+const pool = mysql.createPool({
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT) || 4000,
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || '',
+  database: process.env.DB_NAME || 'shengafresh',
+  waitForConnections: true,
+  connectionLimit: 10,
+  ssl:
+    process.env.DB_SSL === 'false'
+      ? undefined
+      : {
+          minVersion: 'TLSv1.2',
+          rejectUnauthorized: true
+        }
+});
 
 app.use(cors());
 app.use(express.json());
 
-const pool = new Pool({
-  host: process.env.DB_HOST || 'localhost',
-  port: Number(process.env.DB_PORT) || 5432,
-  database: process.env.DB_NAME || 'shengafresh',
-  user: process.env.DB_USER || 'postgres',
-  password: process.env.DB_PASSWORD
-});
+function formatDate(val) {
+  if (!val) return '';
+  if (val instanceof Date) return val.toISOString().split('T')[0];
+  return String(val).split('T')[0];
+}
 
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
-    res.json({ ok: true, database: process.env.DB_NAME });
+    res.json({ ok: true, db: 'shengafresh mysql connected' });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
 });
 
 app.get('/api/bootstrap', async (_req, res) => {
-  try {
-    const [pincodesRes, enquiriesRes, stockRes, poRes] = await Promise.all([
-      pool.query('SELECT * FROM serviceable_pincodes WHERE is_active = true ORDER BY city'),
-      pool.query('SELECT * FROM enquiries ORDER BY created_at DESC'),
-      pool.query('SELECT * FROM variety_stock ORDER BY peanut_variety'),
-      pool.query('SELECT * FROM purchase_orders ORDER BY created_at DESC')
-    ]);
+  const result = {
+    supportedStates: null,
+    validPincodes: null,
+    enquiries: null,
+    purchaseOrders: null
+  };
 
-    res.json({
-      pincodes: pincodesRes.rows,
-      enquiries: enquiriesRes.rows,
-      varietyStock: stockRes.rows,
-      purchaseOrders: poRes.rows
+  try {
+    const [areaRows] = await pool.query(
+      'SELECT id, state, pincode FROM valid_delivery_area WHERE is_active = TRUE'
+    );
+    if (areaRows.length > 0) {
+      result.validPincodes = areaRows.map((r) => ({
+        id: r.id,
+        pincode: String(r.pincode).trim(),
+        city: r.state,
+        state: r.state
+      }));
+      result.supportedStates = [...new Set(areaRows.map((r) => r.state).filter(Boolean))];
+    }
+  } catch (err) {
+    console.error('valid_delivery_area query error:', err.message);
+  }
+
+  try {
+    const [enqRows] = await pool.query(
+      `SELECT e.*,
+              (SELECT q.price_per_kg
+               FROM quotations q
+               WHERE q.enquiry_id = e.id
+               ORDER BY q.version DESC
+               LIMIT 1) AS latest_quote_price
+       FROM enquiries e
+       ORDER BY e.enquiry_date DESC, e.id DESC`
+    );
+    result.enquiries = enqRows.map((r) => {
+      const unitPrice = Number(r.latest_quote_price ?? r.expected_price);
+      const qty = Number(r.quantity);
+      return {
+        id: r.id,
+        enqNo: r.enq_no,
+        customerName: r.customer_name,
+        customerPhone: r.customer_phone,
+        date: formatDate(r.enquiry_date),
+        peanutType: r.peanut_variety,
+        formType: r.form_type,
+        quantity: qty,
+        deliveryLocation:
+          r.delivery_location || [r.delivery_city, r.delivery_state].filter(Boolean).join(', '),
+        pincode: String(r.delivery_pincode).trim(),
+        neededBy: formatDate(r.needed_by),
+        status: r.status,
+        quotedPricePerKg: unitPrice,
+        totalAmount: qty * unitPrice,
+        negotiationStatus: r.negotiation_status,
+        adminNote: r.admin_note,
+        dispatchStatus: 'Not Dispatched',
+        vehicleNumber: '',
+        paymentStatus: 'Unpaid',
+        paidAmount: 0,
+        paymentMode: '',
+        paymentRef: ''
+      };
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('enquiries query error:', err.message);
   }
+
+  res.json(result);
 });
 
 app.post('/api/enquiries', async (req, res) => {
-  const {
-    enquiry_id,
-    customer_name,
-    customer_phone,
-    enquiry_date,
-    peanut_variety,
-    form_type,
-    quantity_kg,
-    delivery_location,
-    pincode,
-    needed_by,
-    quoted_price_kg,
-    admin_note
-  } = req.body;
+  const b = req.body || {};
+  const id = b.id || `SF-${Math.floor(1000 + Math.random() * 9000)}`;
+  const enqNo = `ENQ-${id.replace(/^SF-/, '')}-${Math.floor(10 + Math.random() * 89)}`;
+  const quantity = Number(b.quantity) || 500;
+  const expectedPrice = Number(b.quotedPricePerKg ?? b.expectedPrice) || 85;
+  const cleanPin = String(b.pincode || '580031').trim().slice(0, 6);
+  const city =
+    b.city ||
+    (b.deliveryLocation ? String(b.deliveryLocation).split(',')[0].trim() : 'Hubballi');
+  const state =
+    b.state ||
+    (b.deliveryLocation ? String(b.deliveryLocation).split(',')[1]?.trim() : 'Karnataka') ||
+    'Karnataka';
+  const deliveryLocation = b.deliveryLocation || `${city}, ${state}`;
+  const enquiryDate = b.date || new Date().toISOString().split('T')[0];
+  const neededBy = b.neededBy || '2026-12-18';
+  const status = b.status || 'Desk Review';
+  const negotiationStatus = b.negotiationStatus || 'Pending Admin Assessment';
+  const adminNote =
+    b.adminNote || 'Your enquiry is being evaluated by our desk. Quote will be updated shortly.';
 
   try {
-    const result = await pool.query(
+    const [areaRows] = await pool.query(
+      'SELECT id FROM valid_delivery_area WHERE pincode = ? LIMIT 1',
+      [cleanPin]
+    );
+    const deliveryAreaId = areaRows[0]?.id || null;
+
+    await pool.query(
       `INSERT INTO enquiries (
-        enquiry_id, customer_name, customer_phone, enquiry_date,
-        peanut_variety, form_type, quantity_kg, delivery_location, pincode,
-        needed_by, status, quoted_price_kg, negotiation_status, admin_note
-      )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Desk Review',$11,'Pending Admin Assessment',$12)
-      RETURNING *`,
+        id, enq_no, user_id, delivery_area_id, quantity, needed_by, expected_price,
+        status, delivery_location, delivery_city, delivery_state, delivery_pincode,
+        peanut_variety, form_type, customer_name, customer_phone, enquiry_date,
+        negotiation_status, admin_note
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        enquiry_id,
-        customer_name,
-        customer_phone,
-        enquiry_date,
-        peanut_variety,
-        form_type,
-        quantity_kg,
-        delivery_location,
-        pincode,
-        needed_by,
-        quoted_price_kg,
-        admin_note || ''
+        id,
+        enqNo,
+        'USR-1',
+        deliveryAreaId,
+        quantity,
+        neededBy,
+        expectedPrice,
+        status,
+        deliveryLocation,
+        city,
+        state,
+        cleanPin,
+        b.peanutType || 'Dabu Variety',
+        b.formType || 'Ready-to-sell',
+        b.customerName || 'Wholesale Buyer',
+        b.customerPhone || '9845011223',
+        enquiryDate,
+        negotiationStatus,
+        adminNote
       ]
     );
-    res.status(201).json(result.rows[0]);
+
+    const quoteId = `QT-${id}-${Date.now().toString().slice(-4)}`;
+    await pool.query(
+      `INSERT INTO quotations (id, enquiry_id, price_per_kg, version, status)
+       VALUES (?, ?, ?, 1, 'Pending')`,
+      [quoteId, id, expectedPrice]
+    );
+
+    return res.status(201).json({
+      enquiry: {
+        id,
+        enqNo,
+        customerName: b.customerName || 'Wholesale Buyer',
+        customerPhone: b.customerPhone || '9845011223',
+        date: enquiryDate,
+        peanutType: b.peanutType || 'Dabu Variety',
+        formType: b.formType || 'Ready-to-sell',
+        quantity,
+        deliveryLocation,
+        pincode: cleanPin,
+        neededBy,
+        status,
+        quotedPricePerKg: expectedPrice,
+        totalAmount: quantity * expectedPrice,
+        negotiationStatus,
+        adminNote,
+        dispatchStatus: 'Not Dispatched',
+        vehicleNumber: '',
+        paymentStatus: 'Unpaid',
+        paidAmount: 0,
+        paymentMode: '',
+        paymentRef: ''
+      }
+    });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    console.error('POST /api/enquiries error:', err.message);
+    return res.status(500).json({ error: err.message });
   }
 });
 
-app.patch('/api/enquiries/:id', async (req, res) => {
+app.patch('/api/enquiries/:id/negotiate', async (req, res) => {
   const { id } = req.params;
-  const {
-    status,
-    quoted_price_kg,
-    negotiation_status,
-    admin_note,
-    dispatch_status,
-    vehicle_number,
-    payment_status,
-    paid_amount,
-    payment_mode,
-    payment_ref
-  } = req.body;
+  const numericPrice = Number(req.body?.proposedPricePerKg);
+  const noteText = (req.body?.note || '').trim();
+
+  const negotiationStatus = `Counter-Offer Submitted: ₹${numericPrice} / kg`;
+  const adminNote = noteText
+    ? `Buyer counter-offer (₹${numericPrice}/kg): "${noteText}"`
+    : `Buyer proposed ₹${numericPrice} per kg. Awaiting processing desk review.`;
 
   try {
-    const result = await pool.query(
-      `UPDATE enquiries SET
-        status = COALESCE($1, status),
-        quoted_price_kg = COALESCE($2, quoted_price_kg),
-        negotiation_status = COALESCE($3, negotiation_status),
-        admin_note = COALESCE($4, admin_note),
-        dispatch_status = COALESCE($5, dispatch_status),
-        vehicle_number = COALESCE($6, vehicle_number),
-        payment_status = COALESCE($7, payment_status),
-        paid_amount = COALESCE($8, paid_amount),
-        payment_mode = COALESCE($9, payment_mode),
-        payment_ref = COALESCE($10, payment_ref)
-      WHERE enquiry_id = $11
-      RETURNING *`,
-      [
-        status ?? null,
-        quoted_price_kg ?? null,
-        negotiation_status ?? null,
-        admin_note ?? null,
-        dispatch_status ?? null,
-        vehicle_number ?? null,
-        payment_status ?? null,
-        paid_amount ?? null,
-        payment_mode ?? null,
-        payment_ref ?? null,
-        id
-      ]
+    const [upd] = await pool.query(
+      `UPDATE enquiries
+       SET status = 'Negotiation Requested',
+           negotiation_status = ?,
+           admin_note = ?
+       WHERE id = ?`,
+      [negotiationStatus, adminNote, id]
     );
 
-    if (result.rowCount === 0) {
+    if (upd.affectedRows === 0) {
       return res.status(404).json({ error: 'Enquiry not found' });
     }
-    res.json(result.rows[0]);
+
+    const [verRows] = await pool.query(
+      'SELECT COALESCE(MAX(version), 0) + 1 AS next_ver FROM quotations WHERE enquiry_id = ?',
+      [id]
+    );
+    const nextVer = Number(verRows[0]?.next_ver) || 1;
+    const quoteId = `QT-${id}-V${nextVer}-${Date.now().toString().slice(-3)}`;
+
+    await pool.query(
+      `INSERT INTO quotations (id, enquiry_id, price_per_kg, version, status)
+       VALUES (?, ?, ?, ?, 'Counter-Offer')`,
+      [quoteId, id, numericPrice, nextVer]
+    );
+
+    const [rows] = await pool.query('SELECT * FROM enquiries WHERE id = ? LIMIT 1', [id]);
+    const r = rows[0];
+    const qty = Number(r.quantity);
+
+    return res.json({
+      enquiry: {
+        id: r.id,
+        enqNo: r.enq_no,
+        customerName: r.customer_name,
+        customerPhone: r.customer_phone,
+        date: formatDate(r.enquiry_date),
+        peanutType: r.peanut_variety,
+        formType: r.form_type,
+        quantity: qty,
+        deliveryLocation: r.delivery_location,
+        pincode: String(r.delivery_pincode).trim(),
+        neededBy: formatDate(r.needed_by),
+        status: r.status,
+        quotedPricePerKg: numericPrice,
+        totalAmount: qty * numericPrice,
+        negotiationStatus: r.negotiation_status,
+        adminNote: r.admin_note,
+        dispatchStatus: 'Not Dispatched',
+        vehicleNumber: '',
+        paymentStatus: 'Unpaid',
+        paidAmount: 0,
+        paymentMode: '',
+        paymentRef: ''
+      }
+    });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    console.error('PATCH /negotiate error:', err.message);
+    return res.status(500).json({ error: err.message });
   }
 });
 
-app.put('/api/stock/:variety', async (req, res) => {
-  const variety = decodeURIComponent(req.params.variety);
-  const { in_stock_kg } = req.body;
+app.patch('/api/enquiries/:id/confirm', async (req, res) => {
+  const { id } = req.params;
+  const negotiationStatus = 'Quotation Accepted by Buyer';
+  const adminNote =
+    'Quotation accepted. Our dispatch desk will coordinate logistics and invoicing.';
 
   try {
-    const result = await pool.query(
-      `UPDATE variety_stock
-       SET in_stock_kg = $1, updated_at = CURRENT_TIMESTAMP
-       WHERE peanut_variety = $2
-       RETURNING *`,
-      [Number(in_stock_kg) || 0, variety]
+    const [upd] = await pool.query(
+      `UPDATE enquiries
+       SET status = 'Order Confirmed',
+           negotiation_status = ?,
+           admin_note = ?
+       WHERE id = ?`,
+      [negotiationStatus, adminNote, id]
     );
-    res.json(result.rows[0]);
+
+    if (upd.affectedRows === 0) {
+      return res.status(404).json({ error: 'Enquiry not found' });
+    }
+
+    const [latestQuote] = await pool.query(
+      'SELECT id, price_per_kg FROM quotations WHERE enquiry_id = ? ORDER BY version DESC LIMIT 1',
+      [id]
+    );
+
+    if (latestQuote.length > 0) {
+      await pool.query("UPDATE quotations SET status = 'Accepted' WHERE id = ?", [
+        latestQuote[0].id
+      ]);
+    }
+
+    const [rows] = await pool.query('SELECT * FROM enquiries WHERE id = ? LIMIT 1', [id]);
+    const r = rows[0];
+    const price = Number(latestQuote[0]?.price_per_kg ?? r.expected_price) || 85;
+    const qty = Number(r.quantity);
+
+    return res.json({
+      enquiry: {
+        id: r.id,
+        enqNo: r.enq_no,
+        customerName: r.customer_name,
+        customerPhone: r.customer_phone,
+        date: formatDate(r.enquiry_date),
+        peanutType: r.peanut_variety,
+        formType: r.form_type,
+        quantity: qty,
+        deliveryLocation: r.delivery_location,
+        pincode: String(r.delivery_pincode).trim(),
+        neededBy: formatDate(r.needed_by),
+        status: r.status,
+        quotedPricePerKg: price,
+        totalAmount: qty * price,
+        negotiationStatus: r.negotiation_status,
+        adminNote: r.admin_note,
+        dispatchStatus: 'Not Dispatched',
+        vehicleNumber: '',
+        paymentStatus: 'Unpaid',
+        paidAmount: 0,
+        paymentMode: '',
+        paymentRef: ''
+      }
+    });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    console.error('PATCH /confirm error:', err.message);
+    return res.status(500).json({ error: err.message });
   }
 });
 
-app.post('/api/pincodes', async (req, res) => {
-  const { pincode, city, state_name, transit_hours } = req.body;
+app.post('/api/register', async (req, res) => {
+  const b = req.body || {};
+  const name = (b.name || '').trim();
+  const cleanPhone = String(b.phone || '').replace(/\D/g, '').slice(0, 10);
+  const password = String(b.password || '');
+  const businessType = (b.businessType || 'Retailer').trim();
+  const state = (b.state || 'Karnataka').trim();
+  const city = (b.city || '').trim();
+  const email = b.email ? String(b.email).trim().toLowerCase() : null;
+
   try {
-    const result = await pool.query(
-      `INSERT INTO serviceable_pincodes (pincode, city, state_name, transit_hours, is_active)
-       VALUES ($1, $2, $3, $4, true)
-       ON CONFLICT (pincode) DO UPDATE
-       SET city = EXCLUDED.city, state_name = EXCLUDED.state_name, transit_hours = EXCLUDED.transit_hours, is_active = true
-       RETURNING *`,
-      [pincode, city, state_name, transit_hours || '48–72 hrs']
+    const [existing] = await pool.query(
+      'SELECT id FROM users WHERE phone = ? OR (? IS NOT NULL AND email = ?) LIMIT 1',
+      [cleanPhone, email, email]
     );
-    res.status(201).json(result.rows[0]);
+    if (existing.length > 0) {
+      return res.status(409).json({
+        error: 'An account with this phone number or email is already registered. Please log in.'
+      });
+    }
+
+    const userId = `USR-${Date.now().toString().slice(-6)}`;
+    await pool.query(
+      `INSERT INTO users (
+        id, name, phone, email, password, business_type, enq_today, address_city, address_state, address_pincode
+      ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, '580031')`,
+      [userId, name, cleanPhone, email, password, businessType, city, state]
+    );
+
+    return res.status(201).json({
+      user: {
+        type: 'customer',
+        role: 'Customer',
+        id: userId,
+        name,
+        phone: cleanPhone,
+        email,
+        identifier: cleanPhone,
+        businessType,
+        city,
+        state,
+        enqToday: 0
+      }
+    });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    console.error('POST /api/register error:', err.message);
+    return res.status(500).json({ error: 'Registration failed on server' });
   }
 });
 
-const port = Number(process.env.PORT) || 5000;
-app.listen(port, () => {
-  console.log(`API server running on http://localhost:${port}`);
+app.post('/api/login', async (req, res) => {
+  const rawId = String(req.body?.identifier || '').trim();
+  const lowerId = rawId.toLowerCase();
+  const digitsId = rawId.replace(/\D/g, '');
+  const password = String(req.body?.password || '');
+
+  try {
+    const [found] = await pool.query(
+      `SELECT id, name, phone, email, password, business_type, enq_today, address_city, address_state
+       FROM users
+       WHERE LOWER(COALESCE(email, '')) = ?
+          OR (? <> '' AND phone = ?)
+       LIMIT 1`,
+      [lowerId, digitsId, digitsId]
+    );
+
+    if (found.length === 0) {
+      return res.status(401).json({
+        error: 'Account not found. Please register first or check your email/phone.'
+      });
+    }
+
+    const u = found[0];
+    if (u.password !== password) {
+      return res.status(401).json({
+        error: 'Incorrect password.'
+      });
+    }
+
+    return res.json({
+      user: {
+        type: 'customer',
+        role: 'Customer',
+        id: u.id,
+        name: u.name,
+        phone: u.phone,
+        email: u.email,
+        identifier: rawId,
+        businessType: u.business_type,
+        city: u.address_city,
+        state: u.address_state,
+        enqToday: Number(u.enq_today) || 0
+      }
+    });
+  } catch (err) {
+    console.error('POST /api/login error:', err.message);
+    return res.status(500).json({ error: 'Login failed on server' });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
 });

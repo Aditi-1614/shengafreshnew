@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import './App.css';
 import {
   INITIAL_SUPPORTED_STATES,
@@ -6,6 +6,12 @@ import {
   INITIAL_ENQUIRIES,
   INITIAL_PURCHASE_ORDERS
 } from './data/initialData';
+import {
+  fetchBootstrapData,
+  createEnquiryApi,
+  submitNegotiationApi,
+  confirmOrderApi
+} from './api';
 import AuthPages from './components/AuthPages';
 import AdminDashboard from './components/AdminDashboard';
 
@@ -26,6 +32,24 @@ export default function App() {
   const [validPincodes, setValidPincodes] = useState(INITIAL_VALID_PINCODES);
   const [enquiries, setEnquiries] = useState(INITIAL_ENQUIRIES);
   const [purchaseOrders, setPurchaseOrders] = useState(INITIAL_PURCHASE_ORDERS);
+
+  useEffect(() => {
+    let active = true;
+    fetchBootstrapData()
+      .then((remote) => {
+        if (!active) return;
+        if (remote.supportedStates?.length) setSupportedStates(remote.supportedStates);
+        if (remote.validPincodes?.length) setValidPincodes(remote.validPincodes);
+        if (remote.enquiries) setEnquiries(remote.enquiries);
+        if (remote.purchaseOrders) setPurchaseOrders(remote.purchaseOrders);
+      })
+      .catch(() => {
+        // Keep initial local state if backend is not reachable
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [deliveryForm, setDeliveryForm] = useState({
     state: 'Karnataka',
@@ -105,42 +129,55 @@ export default function App() {
     }
   };
 
-  const handleSendEnquiry = (e) => {
+  const handleSendEnquiry = async (e) => {
     e.preventDefault();
     if (enquiryCount >= 3) {
       setCurrentStep('limit_reached');
-    } else {
-      const newId = `SF-${Math.floor(1000 + Math.random() * 9000)}`;
-      const qty = parseInt(enquiryData.quantity, 10) || 500;
-      const rate = enquiryData.expectedPrice ? parseFloat(enquiryData.expectedPrice) : 85;
-      const newInquiry = {
-        id: newId,
-        customerName: user?.name || 'Wholesale Buyer',
-        customerPhone: user?.phone || user?.identifier || '9845011223',
-        date: new Date().toISOString().split('T')[0],
-        peanutType: enquiryData.peanutType === 'Dabu' ? 'Dabu Variety' : 'White / Pink (Gaji)',
-        formType: enquiryData.formType,
-        quantity: qty,
-        deliveryLocation: `${deliveryForm.city}, ${deliveryForm.state}`,
-        pincode: deliveryForm.pincode.trim(),
-        neededBy: enquiryData.neededBy || '2026-12-18',
-        status: 'Desk Review',
-        quotedPricePerKg: rate,
-        negotiationStatus: 'Pending Admin Assessment',
-        adminNote: 'Your enquiry is being evaluated by our desk. Quote will be updated shortly.',
-        totalAmount: qty * rate,
-        dispatchStatus: 'Not Dispatched',
-        vehicleNumber: '',
-        paymentStatus: 'Unpaid',
-        paidAmount: 0,
-        paymentMode: '',
-        paymentRef: ''
-      };
-
-      setEnquiries([newInquiry, ...enquiries]);
-      setEnquiryCount((prev) => prev + 1);
-      setCurrentStep('sent');
+      return;
     }
+
+    const newId = `SF-${Math.floor(1000 + Math.random() * 9000)}`;
+    const qty = parseInt(enquiryData.quantity, 10) || 500;
+    const rate = enquiryData.expectedPrice ? parseFloat(enquiryData.expectedPrice) : 85;
+    const newInquiry = {
+      id: newId,
+      customerName: user?.name || 'Wholesale Buyer',
+      customerPhone: user?.phone || user?.identifier || '9845011223',
+      date: new Date().toISOString().split('T')[0],
+      peanutType: enquiryData.peanutType === 'Dabu' ? 'Dabu Variety' : 'White / Pink (Gaji)',
+      formType: enquiryData.formType,
+      quantity: qty,
+      deliveryLocation: `${deliveryForm.city}, ${deliveryForm.state}`,
+      pincode: deliveryForm.pincode.trim(),
+      neededBy: enquiryData.neededBy || '2026-12-18',
+      status: 'Desk Review',
+      quotedPricePerKg: rate,
+      negotiationStatus: 'Pending Admin Assessment',
+      adminNote: 'Your enquiry is being evaluated by our desk. Quote will be updated shortly.',
+      totalAmount: qty * rate,
+      dispatchStatus: 'Not Dispatched',
+      vehicleNumber: '',
+      paymentStatus: 'Unpaid',
+      paidAmount: 0,
+      paymentMode: '',
+      paymentRef: ''
+    };
+
+    try {
+      const saved = await createEnquiryApi({
+        ...newInquiry,
+        state: deliveryForm.state,
+        city: deliveryForm.city,
+        address: deliveryForm.address,
+        notes: enquiryData.notes
+      });
+      setEnquiries((prev) => [saved, ...prev]);
+    } catch {
+      setEnquiries((prev) => [newInquiry, ...prev]);
+    }
+
+    setEnquiryCount((prev) => prev + 1);
+    setCurrentStep('sent');
   };
 
   const openNegotiationBox = (inq) => {
@@ -157,7 +194,7 @@ export default function App() {
     setNegotiationError('');
   };
 
-  const handleNegotiationSubmit = (e, inquiryId) => {
+  const handleNegotiationSubmit = async (e, inquiryId) => {
     e.preventDefault();
     const numericPrice = parseFloat(proposedPrice);
     if (!proposedPrice.trim() || Number.isNaN(numericPrice) || numericPrice <= 0) {
@@ -165,21 +202,31 @@ export default function App() {
       return;
     }
 
-    setEnquiries((prev) =>
-      prev.map((inq) => {
-        if (inq.id !== inquiryId) return inq;
-        return {
-          ...inq,
+    const target = enquiries.find((item) => item.id === inquiryId);
+    const fallbackUpdated = target
+      ? {
+          ...target,
           status: 'Negotiation Requested',
           quotedPricePerKg: numericPrice,
-          totalAmount: inq.quantity * numericPrice,
+          totalAmount: target.quantity * numericPrice,
           negotiationStatus: `Counter-Offer Submitted: ₹${numericPrice} / kg`,
           adminNote: negotiationNote.trim()
             ? `Buyer counter-offer (₹${numericPrice}/kg): "${negotiationNote.trim()}"`
             : `Buyer proposed ₹${numericPrice} per kg. Awaiting processing desk review.`
-        };
-      })
-    );
+        }
+      : null;
+
+    try {
+      const saved = await submitNegotiationApi(inquiryId, {
+        proposedPricePerKg: numericPrice,
+        note: negotiationNote.trim()
+      });
+      setEnquiries((prev) => prev.map((inq) => (inq.id === inquiryId ? saved : inq)));
+    } catch {
+      if (fallbackUpdated) {
+        setEnquiries((prev) => prev.map((inq) => (inq.id === inquiryId ? fallbackUpdated : inq)));
+      }
+    }
 
     cancelNegotiationBox();
   };
@@ -798,19 +845,26 @@ export default function App() {
                   {inq.status !== 'Order Confirmed' && (
                     <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                       <button
-                        onClick={() => {
-                          setEnquiries((prev) =>
-                            prev.map((item) =>
-                              item.id === inq.id
-                                ? {
-                                    ...item,
-                                    status: 'Order Confirmed',
-                                    negotiationStatus: 'Quotation Accepted by Buyer',
-                                    adminNote: 'Quotation accepted. Our dispatch desk will coordinate logistics and invoicing.'
-                                  }
-                                : item
-                            )
-                          );
+                        onClick={async () => {
+                          try {
+                            const saved = await confirmOrderApi(inq.id);
+                            setEnquiries((prev) =>
+                              prev.map((item) => (item.id === inq.id ? saved : item))
+                            );
+                          } catch {
+                            setEnquiries((prev) =>
+                              prev.map((item) =>
+                                item.id === inq.id
+                                  ? {
+                                      ...item,
+                                      status: 'Order Confirmed',
+                                      negotiationStatus: 'Quotation Accepted by Buyer',
+                                      adminNote: 'Quotation accepted. Our dispatch desk will coordinate logistics and invoicing.'
+                                    }
+                                  : item
+                              )
+                            );
+                          }
                           cancelNegotiationBox();
                         }}
                         className="btn-primary"
