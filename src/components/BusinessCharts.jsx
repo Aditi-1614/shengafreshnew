@@ -9,6 +9,8 @@ export default function BusinessCharts({ enquiries, purchaseOrders }) {
     return { variety: v, kgs, revenue };
   });
 
+
+  
   // Group by delivery date (neededBy) for demand vs. stock flow
   const dateMap = new Map();
   enquiries.forEach((e) => {
