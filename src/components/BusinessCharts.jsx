@@ -10,7 +10,7 @@ export default function BusinessCharts({ enquiries, purchaseOrders }) {
   });
 
 
-  
+
   // Group by delivery date (neededBy) for demand vs. stock flow
   const dateMap = new Map();
   enquiries.forEach((e) => {
@@ -23,6 +23,7 @@ export default function BusinessCharts({ enquiries, purchaseOrders }) {
     entry.salesAmount += Number(e.totalAmount) || 0;
   });
 
+  
   purchaseOrders.forEach((po) => {
     const d = po.neededBy || po.date;
     if (!dateMap.has(d)) {
