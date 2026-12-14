@@ -6,6 +6,7 @@ function normalizeEnquiry(row) {
     Number(row.quotedPricePerKg ?? row.quoted_price_kg ?? row.expected_price ?? 85) || 85;
   const total = Number(row.totalAmount ?? row.total_amount ?? qty * price) || qty * price;
 
+  
   return {
     id:
       row.id ??
