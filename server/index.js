@@ -28,6 +28,77 @@ const pool = mysql.createPool({
 app.use(cors());
 app.use(express.json());
 
+// In-memory OTP store: Map<email, { code, purpose, expiresAt }>
+const otpStore = new Map();
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function isValidEmail(email) {
+  return EMAIL_REGEX.test(String(email || '').trim().toLowerCase());
+}
+
+async function sendBrevoOtpEmail(toEmail, otpCode, purpose) {
+  const apiKey = process.env.BREVO_API_KEY;
+  const senderEmail = process.env.BREVO_SENDER_EMAIL;
+
+  if (!apiKey || !senderEmail) {
+    throw new Error('BREVO_API_KEY or BREVO_SENDER_EMAIL is missing in server/.env');
+  }
+
+  const subject =
+    purpose === 'register'
+      ? 'ShengaFresh - Verify Your Email Address'
+      : 'ShengaFresh - Your Login Verification Code';
+
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+      'api-key': apiKey
+    },
+    body: JSON.stringify({
+      sender: { name: 'ShengaFresh', email: senderEmail },
+      to: [{ email: toEmail }],
+      subject,
+      htmlContent: `
+        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
+          <h2 style="color: #1f2937; margin-bottom: 8px;">ShengaFresh Email Verification</h2>
+          <p style="color: #4b5563; font-size: 14px;">Use the verification code below to complete your ${purpose === 'register' ? 'account registration' : 'login'}:</p>
+          <div style="font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #b45309; background: #fef3c7; padding: 12px 16px; border-radius: 6px; text-align: center; margin: 16px 0;">
+            ${otpCode}
+          </div>
+          <p style="color: #6b7280; font-size: 12px;">This code expires in 5 minutes. If you did not request this, please ignore this email.</p>
+        </div>
+      `
+    })
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Brevo API error (${response.status}): ${errText}`);
+  }
+}
+
+function verifyOtpCode(email, otp, expectedPurpose) {
+  const record = otpStore.get(email);
+  if (!record) {
+    return { ok: false, error: 'Please request an email verification code first.' };
+  }
+  if (Date.now() > record.expiresAt) {
+    otpStore.delete(email);
+    return { ok: false, error: 'Verification code expired. Please request a new one.' };
+  }
+  if (record.purpose !== expectedPurpose) {
+    return { ok: false, error: 'Invalid verification session. Please request a new code.' };
+  }
+  if (record.code !== String(otp || '').trim()) {
+    return { ok: false, error: 'Incorrect verification code.' };
+  }
+  otpStore.delete(email);
+  return { ok: true };
+}
+
 function formatDate(val) {
   if (!val) return '';
   if (val instanceof Date) return val.toISOString().split('T')[0];
@@ -85,8 +156,9 @@ app.get('/api/bootstrap', async (_req, res) => {
       return {
         id: r.id,
         enqNo: r.enq_no,
+        userId: r.user_id,
         customerName: r.customer_name,
-        customerPhone: r.customer_phone,
+        customerEmail: r.customer_phone || '',
         date: formatDate(r.enquiry_date),
         peanutType: r.peanut_variety,
         formType: r.form_type,
@@ -136,6 +208,7 @@ app.post('/api/enquiries', async (req, res) => {
   const negotiationStatus = b.negotiationStatus || 'Pending Admin Assessment';
   const adminNote =
     b.adminNote || 'Your enquiry is being evaluated by our desk. Quote will be updated shortly.';
+  const userId = b.userId || 'USR-1';
 
   try {
     const [areaRows] = await pool.query(
@@ -154,7 +227,7 @@ app.post('/api/enquiries', async (req, res) => {
       [
         id,
         enqNo,
-        'USR-1',
+        userId,
         deliveryAreaId,
         quantity,
         neededBy,
@@ -167,7 +240,7 @@ app.post('/api/enquiries', async (req, res) => {
         b.peanutType || 'Dabu Variety',
         b.formType || 'Ready-to-sell',
         b.customerName || 'Wholesale Buyer',
-        b.customerPhone || '9845011223',
+        b.customerEmail || '',
         enquiryDate,
         negotiationStatus,
         adminNote
@@ -185,8 +258,9 @@ app.post('/api/enquiries', async (req, res) => {
       enquiry: {
         id,
         enqNo,
+        userId,
         customerName: b.customerName || 'Wholesale Buyer',
-        customerPhone: b.customerPhone || '9845011223',
+        customerEmail: b.customerEmail || '',
         date: enquiryDate,
         peanutType: b.peanutType || 'Dabu Variety',
         formType: b.formType || 'Ready-to-sell',
@@ -258,8 +332,9 @@ app.patch('/api/enquiries/:id/negotiate', async (req, res) => {
       enquiry: {
         id: r.id,
         enqNo: r.enq_no,
+        userId: r.user_id,
         customerName: r.customer_name,
-        customerPhone: r.customer_phone,
+        customerEmail: r.customer_phone || '',
         date: formatDate(r.enquiry_date),
         peanutType: r.peanut_variety,
         formType: r.form_type,
@@ -326,8 +401,9 @@ app.patch('/api/enquiries/:id/confirm', async (req, res) => {
       enquiry: {
         id: r.id,
         enqNo: r.enq_no,
+        userId: r.user_id,
         customerName: r.customer_name,
-        customerPhone: r.customer_phone,
+        customerEmail: r.customer_phone || '',
         date: formatDate(r.enquiry_date),
         peanutType: r.peanut_variety,
         formType: r.form_type,
@@ -354,33 +430,89 @@ app.patch('/api/enquiries/:id/confirm', async (req, res) => {
   }
 });
 
+// Send Brevo OTP for Register or Login
+app.post('/api/send-otp', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const purpose = req.body?.purpose === 'login' ? 'login' : 'register';
+
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+
+  try {
+    const [existing] = await pool.query(
+      'SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1',
+      [email]
+    );
+
+    if (purpose === 'register' && existing.length > 0) {
+      return res.status(409).json({
+        error: 'This email is already registered. Please log in instead.'
+      });
+    }
+
+    if (purpose === 'login' && existing.length === 0) {
+      return res.status(404).json({
+        error: 'No account found with this email. Please register first.'
+      });
+    }
+
+    const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+    otpStore.set(email, {
+      code: otpCode,
+      purpose,
+      expiresAt: Date.now() + 5 * 60 * 1000
+    });
+
+    await sendBrevoOtpEmail(email, otpCode, purpose);
+
+    return res.json({ ok: true, message: `Verification code sent to ${email}` });
+  } catch (err) {
+    console.error('POST /api/send-otp error:', err.message);
+    return res.status(500).json({ error: err.message || 'Failed to send verification email.' });
+  }
+});
+
+// Email-only Registration with Brevo OTP Verification
 app.post('/api/register', async (req, res) => {
   const b = req.body || {};
   const name = (b.name || '').trim();
-  const cleanPhone = String(b.phone || '').replace(/\D/g, '').slice(0, 10);
+  const email = String(b.email || '').trim().toLowerCase();
+  const otp = String(b.otp || '').trim();
   const password = String(b.password || '');
   const businessType = (b.businessType || 'Retailer').trim();
   const state = (b.state || 'Karnataka').trim();
   const city = (b.city || '').trim();
-  const email = b.email ? String(b.email).trim().toLowerCase() : null;
+
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  if (!name || !city || !password) {
+    return res.status(400).json({ error: 'Please fill in all required fields.' });
+  }
+
+  const otpCheck = verifyOtpCode(email, otp, 'register');
+  if (!otpCheck.ok) {
+    return res.status(400).json({ error: otpCheck.error });
+  }
 
   try {
     const [existing] = await pool.query(
-      'SELECT id FROM users WHERE phone = ? OR (? IS NOT NULL AND email = ?) LIMIT 1',
-      [cleanPhone, email, email]
+      'SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1',
+      [email]
     );
     if (existing.length > 0) {
       return res.status(409).json({
-        error: 'An account with this phone number or email is already registered. Please log in.'
+        error: 'An account with this email is already registered. Please log in.'
       });
     }
 
     const userId = `USR-${Date.now().toString().slice(-6)}`;
     await pool.query(
       `INSERT INTO users (
-        id, name, phone, email, password, business_type, enq_today, address_city, address_state, address_pincode
-      ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, '580031')`,
-      [userId, name, cleanPhone, email, password, businessType, city, state]
+        id, name, email, password, business_type, enq_today, address_city, address_state, address_pincode
+      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, '580031')`,
+      [userId, name, email, password, businessType, city, state]
     );
 
     return res.status(201).json({
@@ -389,9 +521,8 @@ app.post('/api/register', async (req, res) => {
         role: 'Customer',
         id: userId,
         name,
-        phone: cleanPhone,
         email,
-        identifier: cleanPhone,
+        identifier: email,
         businessType,
         city,
         state,
@@ -404,25 +535,28 @@ app.post('/api/register', async (req, res) => {
   }
 });
 
+// Email-only Login with Password + Brevo OTP Verification
 app.post('/api/login', async (req, res) => {
-  const rawId = String(req.body?.identifier || '').trim();
-  const lowerId = rawId.toLowerCase();
-  const digitsId = rawId.replace(/\D/g, '');
+  const email = String(req.body?.email || req.body?.identifier || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
+  const otp = String(req.body?.otp || '').trim();
+
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
 
   try {
     const [found] = await pool.query(
-      `SELECT id, name, phone, email, password, business_type, enq_today, address_city, address_state
+      `SELECT id, name, email, password, business_type, enq_today, address_city, address_state
        FROM users
-       WHERE LOWER(COALESCE(email, '')) = ?
-          OR (? <> '' AND phone = ?)
+       WHERE LOWER(email) = ?
        LIMIT 1`,
-      [lowerId, digitsId, digitsId]
+      [email]
     );
 
     if (found.length === 0) {
       return res.status(401).json({
-        error: 'Account not found. Please register first or check your email/phone.'
+        error: 'Account not found. Please register first or check your email.'
       });
     }
 
@@ -433,15 +567,19 @@ app.post('/api/login', async (req, res) => {
       });
     }
 
+    const otpCheck = verifyOtpCode(email, otp, 'login');
+    if (!otpCheck.ok) {
+      return res.status(400).json({ error: otpCheck.error });
+    }
+
     return res.json({
       user: {
         type: 'customer',
         role: 'Customer',
         id: u.id,
         name: u.name,
-        phone: u.phone,
         email: u.email,
-        identifier: rawId,
+        identifier: u.email,
         businessType: u.business_type,
         city: u.address_city,
         state: u.address_state,

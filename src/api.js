@@ -6,14 +6,15 @@ function normalizeEnquiry(row) {
     Number(row.quotedPricePerKg ?? row.quoted_price_kg ?? row.expected_price ?? 85) || 85;
   const total = Number(row.totalAmount ?? row.total_amount ?? qty * price) || qty * price;
 
-  
   return {
     id:
       row.id ??
       row.enquiry_code ??
       `SF-${Math.floor(1000 + Math.random() * 9000)}`,
+    enqNo: row.enqNo ?? row.enq_no ?? '',
+    userId: row.userId ?? row.user_id ?? '',
     customerName: row.customerName ?? row.customer_name ?? 'Wholesale Buyer',
-    customerPhone: row.customerPhone ?? row.customer_phone ?? '9845011223',
+    customerEmail: row.customerEmail ?? row.customer_email ?? row.customer_phone ?? '',
     date: row.date ?? row.created_date ?? new Date().toISOString().split('T')[0],
     peanutType: row.peanutType ?? row.peanut_type ?? 'Dabu Variety',
     formType: row.formType ?? row.form_type ?? 'Ready-to-sell',
@@ -85,6 +86,13 @@ export async function confirmOrderApi(inquiryId) {
     method: 'PATCH'
   });
   return normalizeEnquiry(updated.enquiry || updated);
+}
+
+export async function sendOtpApi(payload) {
+  return request('/send-otp', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
 }
 
 export async function loginUserApi(payload) {

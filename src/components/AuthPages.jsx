@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { loginUserApi, registerUserApi } from '../api';
+import { loginUserApi, registerUserApi, sendOtpApi } from '../api';
 
 const ROLE_CREDENTIALS = {
   'sales@shengafresh.in': {
@@ -22,6 +22,23 @@ const ROLE_CREDENTIALS = {
   }
 };
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function isValidEmail(email) {
+  return EMAIL_REGEX.test(String(email || '').trim().toLowerCase());
+}
+
+function parseApiError(err, fallback) {
+  if (!err?.message) return fallback;
+  try {
+    const parsed = JSON.parse(err.message);
+    if (parsed?.error) return parsed.error;
+  } catch {
+    return err.message;
+  }
+  return fallback;
+}
+
 export default function AuthPages({
   mode, // 'login' | 'register'
   setMode,
@@ -29,41 +46,80 @@ export default function AuthPages({
   onLoginSuccess,
   onBackHome
 }) {
-  const [loginForm, setLoginForm] = useState({ identifier: '', password: '' });
+  // Login state
+  const [loginForm, setLoginForm] = useState({ email: '', password: '', otp: '' });
   const [loginErrors, setLoginErrors] = useState({});
+  const [loginOtpSent, setLoginOtpSent] = useState(false);
+  const [loginOtpInfo, setLoginOtpInfo] = useState('');
+  const [sendingLoginOtp, setSendingLoginOtp] = useState(false);
   const [submittingLogin, setSubmittingLogin] = useState(false);
 
+  // Register state
   const [regForm, setRegForm] = useState({
     name: '',
-    phone: '',
+    email: '',
+    otp: '',
     businessType: 'Retailer',
     password: '',
     state: 'Karnataka',
     city: ''
   });
   const [regErrors, setRegErrors] = useState({});
+  const [regOtpSent, setRegOtpSent] = useState(false);
+  const [regOtpInfo, setRegOtpInfo] = useState('');
+  const [sendingRegOtp, setSendingRegOtp] = useState(false);
   const [submittingReg, setSubmittingReg] = useState(false);
+
+  const isStaffEmail = Boolean(ROLE_CREDENTIALS[loginForm.email.trim().toLowerCase()]);
+
+  const handleSendLoginOtp = async () => {
+    const cleanEmail = loginForm.email.trim().toLowerCase();
+    if (!cleanEmail) {
+      setLoginErrors({ email: 'Email address is required' });
+      return;
+    }
+    if (!isValidEmail(cleanEmail)) {
+      setLoginErrors({ email: 'Please enter a valid email address (e.g. name@domain.com)' });
+      return;
+    }
+
+    setLoginErrors({});
+    setLoginOtpInfo('');
+    setSendingLoginOtp(true);
+    try {
+      const res = await sendOtpApi({ email: cleanEmail, purpose: 'login' });
+      setLoginOtpSent(true);
+      setLoginOtpInfo(res?.message || `Verification code sent to ${cleanEmail}`);
+    } catch (err) {
+      setLoginErrors({ email: parseApiError(err, 'Could not send verification code.') });
+    } finally {
+      setSendingLoginOtp(false);
+    }
+  };
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     const errors = {};
-    const trimmedId = loginForm.identifier.trim().toLowerCase();
-    const digitsOnly = trimmedId.replace(/\D/g, '');
+    const cleanEmail = loginForm.email.trim().toLowerCase();
 
-    if (!trimmedId) {
-      errors.identifier = 'Phone number or email is required';
-    } else if (!/\S+@\S+\.\S+/.test(trimmedId) && !/^\d{10}$/.test(digitsOnly)) {
-      errors.identifier = 'Enter a valid 10-digit phone number or email';
+    if (!cleanEmail) {
+      errors.email = 'Email address is required';
+    } else if (!isValidEmail(cleanEmail)) {
+      errors.email = 'Please enter a valid email address';
     }
 
     if (!loginForm.password || loginForm.password.length < 4) {
       errors.password = 'Password must be at least 4 characters';
     }
 
+    const matchedStaff = ROLE_CREDENTIALS[cleanEmail];
+    if (!matchedStaff && !/^\d{6}$/.test(loginForm.otp.trim())) {
+      errors.otp = 'Enter the 6-digit verification code sent to your email';
+    }
+
     setLoginErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
-    const matchedStaff = ROLE_CREDENTIALS[trimmedId];
     if (matchedStaff) {
       if (loginForm.password !== matchedStaff.password) {
         setLoginErrors({ password: 'Incorrect password for this staff account' });
@@ -73,7 +129,8 @@ export default function AuthPages({
         type: matchedStaff.type,
         role: matchedStaff.role,
         name: matchedStaff.name,
-        identifier: trimmedId
+        email: cleanEmail,
+        identifier: cleanEmail
       });
       return;
     }
@@ -81,32 +138,61 @@ export default function AuthPages({
     setSubmittingLogin(true);
     try {
       const data = await loginUserApi({
-        identifier: loginForm.identifier.trim(),
-        password: loginForm.password
+        email: cleanEmail,
+        password: loginForm.password,
+        otp: loginForm.otp.trim()
       });
       onLoginSuccess(data.user);
     } catch (err) {
-      let msg = 'Invalid credentials or unregistered account.';
-      try {
-        const parsed = JSON.parse(err.message);
-        if (parsed?.error) msg = parsed.error;
-      } catch {
-        if (err.message) msg = err.message;
-      }
-      setLoginErrors({ password: msg });
+      setLoginErrors({
+        password: parseApiError(err, 'Invalid credentials or verification code.')
+      });
     } finally {
       setSubmittingLogin(false);
+    }
+  };
+
+  const handleSendRegOtp = async () => {
+    const cleanEmail = regForm.email.trim().toLowerCase();
+    if (!cleanEmail) {
+      setRegErrors({ ...regErrors, email: 'Email address is required' });
+      return;
+    }
+    if (!isValidEmail(cleanEmail)) {
+      setRegErrors({
+        ...regErrors,
+        email: 'Please enter a valid email address (e.g. name@domain.com)'
+      });
+      return;
+    }
+
+    setRegErrors({});
+    setRegOtpInfo('');
+    setSendingRegOtp(true);
+    try {
+      const res = await sendOtpApi({ email: cleanEmail, purpose: 'register' });
+      setRegOtpSent(true);
+      setRegOtpInfo(res?.message || `Verification code sent to ${cleanEmail}`);
+    } catch (err) {
+      setRegErrors({ email: parseApiError(err, 'Could not send verification code.') });
+    } finally {
+      setSendingRegOtp(false);
     }
   };
 
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     const errors = {};
-    const cleanPhone = regForm.phone.replace(/\D/g, '');
+    const cleanEmail = regForm.email.trim().toLowerCase();
 
     if (!regForm.name.trim()) errors.name = 'Full name is required';
-    if (!/^\d{10}$/.test(cleanPhone)) {
-      errors.phone = 'Enter valid 10-digit phone number';
+    if (!cleanEmail) {
+      errors.email = 'Email address is required';
+    } else if (!isValidEmail(cleanEmail)) {
+      errors.email = 'Please enter a valid email address';
+    }
+    if (!/^\d{6}$/.test(regForm.otp.trim())) {
+      errors.otp = 'Enter the 6-digit verification code sent to your email';
     }
     if (!regForm.password || regForm.password.length < 4) {
       errors.password = 'Password must be at least 4 characters';
@@ -120,7 +206,8 @@ export default function AuthPages({
     try {
       const data = await registerUserApi({
         name: regForm.name.trim(),
-        phone: cleanPhone,
+        email: cleanEmail,
+        otp: regForm.otp.trim(),
         businessType: regForm.businessType,
         password: regForm.password,
         state: regForm.state,
@@ -128,14 +215,7 @@ export default function AuthPages({
       });
       onLoginSuccess(data.user);
     } catch (err) {
-      let msg = 'Could not complete registration.';
-      try {
-        const parsed = JSON.parse(err.message);
-        if (parsed?.error) msg = parsed.error;
-      } catch {
-        if (err.message) msg = err.message;
-      }
-      setRegErrors({ phone: msg });
+      setRegErrors({ email: parseApiError(err, 'Could not complete registration.') });
     } finally {
       setSubmittingReg(false);
     }
@@ -149,7 +229,7 @@ export default function AuthPages({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
           <span style={{ fontSize: '14px', color: '#5b677a' }}>
-            Customer Support: WhatsApp +91 98451 73920
+            Customer Support: support@shengafresh.in
           </span>
           <button onClick={onBackHome} className="btn-secondary" style={{ padding: '7px 14px' }}>
             Back to Home
@@ -162,20 +242,58 @@ export default function AuthPages({
           <div className="form-card auth-card-elevated">
             <h1 className="flow-title" style={{ fontSize: '26px' }}>Log in</h1>
             <p className="flow-subtitle" style={{ marginBottom: '22px' }}>
-              Sign in with your account credentials to continue to your workspace.
+              Sign in with your verified email address to continue to your workspace.
             </p>
 
             <form onSubmit={handleLoginSubmit} noValidate>
               <div className="form-group">
-                <label>Email or Phone Number</label>
-                <input
-                  type="text"
-                  placeholder="Enter email or 10-digit phone number"
-                  value={loginForm.identifier}
-                  onChange={(e) => setLoginForm({ ...loginForm, identifier: e.target.value })}
-                />
-                {loginErrors.identifier && <p className="error-msg">{loginErrors.identifier}</p>}
+                <label>Email Address</label>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <input
+                    type="email"
+                    placeholder="Enter your email address"
+                    value={loginForm.email}
+                    onChange={(e) => {
+                      setLoginForm({ ...loginForm, email: e.target.value });
+                      setLoginOtpSent(false);
+                      setLoginOtpInfo('');
+                    }}
+                  />
+                  {!isStaffEmail && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={sendingLoginOtp}
+                      onClick={handleSendLoginOtp}
+                      style={{ whiteSpace: 'nowrap', padding: '0 14px' }}
+                    >
+                      {sendingLoginOtp ? 'Sending...' : loginOtpSent ? 'Resend OTP' : 'Send OTP'}
+                    </button>
+                  )}
+                </div>
+                {loginErrors.email && <p className="error-msg">{loginErrors.email}</p>}
+                {loginOtpInfo && (
+                  <p style={{ fontSize: '12px', color: '#15803d', marginTop: '6px' }}>
+                    {loginOtpInfo}
+                  </p>
+                )}
               </div>
+
+              {!isStaffEmail && (
+                <div className="form-group">
+                  <label>Email Verification Code (OTP)</label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    placeholder="Enter 6-digit OTP from email"
+                    value={loginForm.otp}
+                    onChange={(e) =>
+                      setLoginForm({ ...loginForm, otp: e.target.value.replace(/\D/g, '') })
+                    }
+                  />
+                  {loginErrors.otp && <p className="error-msg">{loginErrors.otp}</p>}
+                </div>
+              )}
 
               <div className="form-group">
                 <label>Password</label>
@@ -194,7 +312,7 @@ export default function AuthPages({
                 className="btn-primary"
                 style={{ width: '100%', marginTop: '8px', padding: '12px' }}
               >
-                {submittingLogin ? 'Checking credentials...' : 'Log in'}
+                {submittingLogin ? 'Verifying...' : 'Log in'}
               </button>
             </form>
 
@@ -206,6 +324,7 @@ export default function AuthPages({
                 onClick={() => {
                   setMode('register');
                   setLoginErrors({});
+                  setLoginOtpInfo('');
                 }}
               >
                 Create a buyer account
@@ -218,7 +337,7 @@ export default function AuthPages({
           <div className="form-card auth-card-elevated">
             <h1 className="flow-title" style={{ fontSize: '26px' }}>Register Account</h1>
             <p className="flow-subtitle" style={{ marginBottom: '22px' }}>
-              Register your business profile to submit bulk enquiries and receive official quotations.
+              Register your business profile with a verified email address to submit bulk enquiries.
             </p>
 
             <form onSubmit={handleRegisterSubmit} noValidate>
@@ -233,15 +352,63 @@ export default function AuthPages({
                   />
                   {regErrors.name && <p className="error-msg">{regErrors.name}</p>}
                 </div>
+
                 <div className="form-group">
-                  <label>Phone Number</label>
+                  <label>Email Address</label>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <input
+                      type="email"
+                      placeholder="e.g. buyer@company.com"
+                      value={regForm.email}
+                      onChange={(e) => {
+                        setRegForm({ ...regForm, email: e.target.value });
+                        setRegOtpSent(false);
+                        setRegOtpInfo('');
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={sendingRegOtp}
+                      onClick={handleSendRegOtp}
+                      style={{ whiteSpace: 'nowrap', padding: '0 14px' }}
+                    >
+                      {sendingRegOtp ? 'Sending...' : regOtpSent ? 'Resend OTP' : 'Send OTP'}
+                    </button>
+                  </div>
+                  {regErrors.email && <p className="error-msg">{regErrors.email}</p>}
+                  {regOtpInfo && (
+                    <p style={{ fontSize: '12px', color: '#15803d', marginTop: '6px' }}>
+                      {regOtpInfo}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Email Verification Code (OTP)</label>
                   <input
                     type="text"
-                    placeholder="10-digit mobile number"
-                    value={regForm.phone}
-                    onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
+                    maxLength={6}
+                    placeholder="Enter 6-digit OTP from email"
+                    value={regForm.otp}
+                    onChange={(e) =>
+                      setRegForm({ ...regForm, otp: e.target.value.replace(/\D/g, '') })
+                    }
                   />
-                  {regErrors.phone && <p className="error-msg">{regErrors.phone}</p>}
+                  {regErrors.otp && <p className="error-msg">{regErrors.otp}</p>}
+                </div>
+
+                <div className="form-group">
+                  <label>Password</label>
+                  <input
+                    type="password"
+                    placeholder="Minimum 4 characters"
+                    value={regForm.password}
+                    onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                  />
+                  {regErrors.password && <p className="error-msg">{regErrors.password}</p>}
                 </div>
               </div>
 
@@ -258,19 +425,7 @@ export default function AuthPages({
                     <option>Processor</option>
                   </select>
                 </div>
-                <div className="form-group">
-                  <label>Password</label>
-                  <input
-                    type="password"
-                    placeholder="Minimum 4 characters"
-                    value={regForm.password}
-                    onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
-                  />
-                  {regErrors.password && <p className="error-msg">{regErrors.password}</p>}
-                </div>
-              </div>
 
-              <div className="form-row">
                 <div className="form-group">
                   <label>State</label>
                   <select
@@ -283,16 +438,17 @@ export default function AuthPages({
                     <option>Other State</option>
                   </select>
                 </div>
-                <div className="form-group">
-                  <label>City / Commercial Hub</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Hubballi"
-                    value={regForm.city}
-                    onChange={(e) => setRegForm({ ...regForm, city: e.target.value })}
-                  />
-                  {regErrors.city && <p className="error-msg">{regErrors.city}</p>}
-                </div>
+              </div>
+
+              <div className="form-group">
+                <label>City / Commercial Hub</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Hubballi"
+                  value={regForm.city}
+                  onChange={(e) => setRegForm({ ...regForm, city: e.target.value })}
+                />
+                {regErrors.city && <p className="error-msg">{regErrors.city}</p>}
               </div>
 
               <button
@@ -301,7 +457,7 @@ export default function AuthPages({
                 className="btn-register"
                 style={{ width: '100%', padding: '12px', marginTop: '8px' }}
               >
-                {submittingReg ? 'Registering...' : 'Register Account'}
+                {submittingReg ? 'Verifying & Registering...' : 'Register Account'}
               </button>
             </form>
 
@@ -313,6 +469,7 @@ export default function AuthPages({
                 onClick={() => {
                   setMode('login');
                   setRegErrors({});
+                  setRegOtpInfo('');
                 }}
               >
                 Log in here
