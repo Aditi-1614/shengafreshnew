@@ -31,6 +31,45 @@ app.use(express.json());
 // In-memory OTP store: Map<email, { code, purpose, expiresAt }>
 const otpStore = new Map();
 
+const STAFF_ACCOUNTS = {
+  'sales@shengafresh.in': {
+    type: 'admin',
+    role: 'Sales',
+    name: 'Sales Desk',
+    password: 'sales123'
+  },
+  'sales@shengafresh': {
+    type: 'admin',
+    role: 'Sales',
+    name: 'Sales Desk',
+    password: 'sales123'
+  },
+  'accountant@shengafresh.in': {
+    type: 'admin',
+    role: 'Accountant',
+    name: 'Accountant Desk',
+    password: 'accountant123'
+  },
+  'accountant@shengafresh': {
+    type: 'admin',
+    role: 'Accountant',
+    name: 'Accountant Desk',
+    password: 'accountant123'
+  },
+  'purchaser@shengafresh.in': {
+    type: 'admin',
+    role: 'Purchaser',
+    name: 'Purchaser Desk',
+    password: 'purchaser123'
+  },
+  'purchaser@shengafresh': {
+    type: 'admin',
+    role: 'Purchaser',
+    name: 'Purchaser Desk',
+    password: 'purchaser123'
+  }
+};
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function isValidEmail(email) {
@@ -435,6 +474,12 @@ app.post('/api/send-otp', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const purpose = req.body?.purpose === 'login' ? 'login' : 'register';
 
+  if (STAFF_ACCOUNTS[email]) {
+    return res.status(400).json({
+      error: 'Staff/admin accounts do not require OTP. Enter your password and click Log in.'
+    });
+  }
+
   if (!isValidEmail(email)) {
     return res.status(400).json({ error: 'Please enter a valid email address.' });
   }
@@ -535,11 +580,27 @@ app.post('/api/register', async (req, res) => {
   }
 });
 
-// Email-only Login with Password + Brevo OTP Verification
+// Email-only Login: Password-only for Admin/Staff, Password + Brevo OTP for Customers
 app.post('/api/login', async (req, res) => {
   const email = String(req.body?.email || req.body?.identifier || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
   const otp = String(req.body?.otp || '').trim();
+
+  const staffAccount = STAFF_ACCOUNTS[email];
+  if (staffAccount) {
+    if (staffAccount.password !== password) {
+      return res.status(401).json({ error: 'Incorrect password.' });
+    }
+    return res.json({
+      user: {
+        type: staffAccount.type,
+        role: staffAccount.role,
+        name: staffAccount.name,
+        email,
+        identifier: email
+      }
+    });
+  }
 
   if (!isValidEmail(email)) {
     return res.status(400).json({ error: 'Please enter a valid email address.' });

@@ -8,13 +8,31 @@ const ROLE_CREDENTIALS = {
     name: 'Sales Desk',
     password: 'sales123'
   },
+  'sales@shengafresh': {
+    type: 'admin',
+    role: 'Sales',
+    name: 'Sales Desk',
+    password: 'sales123'
+  },
   'accountant@shengafresh.in': {
     type: 'admin',
     role: 'Accountant',
     name: 'Accountant Desk',
     password: 'accountant123'
   },
+  'accountant@shengafresh': {
+    type: 'admin',
+    role: 'Accountant',
+    name: 'Accountant Desk',
+    password: 'accountant123'
+  },
   'purchaser@shengafresh.in': {
+    type: 'admin',
+    role: 'Purchaser',
+    name: 'Purchaser Desk',
+    password: 'purchaser123'
+  },
+  'purchaser@shengafresh': {
     type: 'admin',
     role: 'Purchaser',
     name: 'Purchaser Desk',
@@ -78,6 +96,10 @@ export default function AuthPages({
       setLoginErrors({ email: 'Email address is required' });
       return;
     }
+    if (ROLE_CREDENTIALS[cleanEmail]) {
+      setLoginErrors({});
+      return;
+    }
     if (!isValidEmail(cleanEmail)) {
       setLoginErrors({ email: 'Please enter a valid email address (e.g. name@domain.com)' });
       return;
@@ -101,10 +123,11 @@ export default function AuthPages({
     e.preventDefault();
     const errors = {};
     const cleanEmail = loginForm.email.trim().toLowerCase();
+    const matchedStaff = ROLE_CREDENTIALS[cleanEmail];
 
     if (!cleanEmail) {
       errors.email = 'Email address is required';
-    } else if (!isValidEmail(cleanEmail)) {
+    } else if (!matchedStaff && !isValidEmail(cleanEmail)) {
       errors.email = 'Please enter a valid email address';
     }
 
@@ -112,7 +135,6 @@ export default function AuthPages({
       errors.password = 'Password must be at least 4 characters';
     }
 
-    const matchedStaff = ROLE_CREDENTIALS[cleanEmail];
     if (!matchedStaff && !/^\d{6}$/.test(loginForm.otp.trim())) {
       errors.otp = 'Enter the 6-digit verification code sent to your email';
     }
@@ -250,7 +272,7 @@ export default function AuthPages({
                 <label>Email Address</label>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <input
-                    type="email"
+                    type="text"
                     placeholder="Enter your email address"
                     value={loginForm.email}
                     onChange={(e) => {
